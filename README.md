@@ -1,4 +1,4 @@
-# VoiceForge 🎙️
+# VoiceForge 
 
 > **Every voice deserves to be heard. Every idea deserves a chance.**
 
@@ -11,7 +11,7 @@ VoiceForge is an open-source platform that empowers underrepresented people — 
 
 ---
 
-## 🌍 What Is VoiceForge?
+## What Is VoiceForge?
 
 A 12-year-old in Maiduguri records a podcast about solving flooding in her street. A farmer in rural Ghana explains a smarter irrigation technique. A developer in Lagos builds a tool no one funded but everyone needs. A teenager with autism writes a monologue about inclusion.
 
