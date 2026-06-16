@@ -1,0 +1,295 @@
+// VoiceForge Database Schema
+// PostgreSQL via Prisma ORM
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── USERS & AUTH ────────────────────────────────────────────────────────────
+
+model User {
+  id            String   @id @default(cuid())
+  email         String?  @unique
+  phone         String?  @unique  // for WhatsApp/USSD users
+  name          String
+  username      String   @unique
+  avatarUrl     String?
+  bio           String?
+  country       String?
+  language      String   @default("en")
+  role          UserRole @default(CREATOR)
+  isVerified    Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  creatorProfile   CreatorProfile?
+  supporterProfile SupporterProfile?
+  developerProfile DeveloperProfile?
+  submissions      Submission[]
+  sentMatches      Match[]           @relation("MatchSender")
+  receivedMatches  Match[]           @relation("MatchReceiver")
+  skills           UserSkill[]
+  badges           UserBadge[]
+  reputation       ReputationRecord[]
+  notifications    Notification[]
+}
+
+enum UserRole {
+  CREATOR     // person sharing ideas/content
+  SUPPORTER   // NGO, funder, mentor
+  DEVELOPER   // technical contributor
+  ADMIN
+}
+
+model CreatorProfile {
+  id          String  @id @default(cuid())
+  userId      String  @unique
+  user        User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  age         Int?
+  sector      String[] // e.g. ["agriculture", "health"]
+  submissionTypes SubmissionType[]
+  totalViews  Int      @default(0)
+  totalSupport Int     @default(0)
+  aiScore     Float?   // overall AI-assessed potential score 0-100
+  aiSummary   String?  // AI-generated profile summary
+}
+
+model SupporterProfile {
+  id           String       @id @default(cuid())
+  userId       String       @unique
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  orgName      String?
+  orgType      SupporterType
+  website      String?
+  focusSectors String[]
+  maxGrantSize Float?       // in USD
+  verified     Boolean      @default(false)
+}
+
+enum SupporterType {
+  NGO
+  FOUNDATION
+  INDIVIDUAL
+  CORPORATE
+  GOVERNMENT
+}
+
+model DeveloperProfile {
+  id           String   @id @default(cuid())
+  userId       String   @unique
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  githubUrl    String?
+  portfolioUrl String?
+  techStack    String[]
+  openToWork   Boolean  @default(false)
+  openToMentor Boolean  @default(false)
+  aiCodeScore  Float?
+}
+
+// ─── SUBMISSIONS ─────────────────────────────────────────────────────────────
+
+model Submission {
+  id           String         @id @default(cuid())
+  userId       String
+  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title        String
+  description  String
+  type         SubmissionType
+  sector       String[]
+  mediaUrl     String?        // Cloudinary URL
+  transcript   String?        // auto-generated from audio/video
+  language     String         @default("en")
+  translations Json?          // { "fr": "...", "ha": "...", "yo": "..." }
+  status       SubmissionStatus @default(PENDING)
+  isPublic     Boolean        @default(true)
+  viewCount    Int            @default(0)
+  likeCount    Int            @default(0)
+  tags         String[]
+  aiAnalysis   AIAnalysis?
+  matches      Match[]
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  // Source channel (how was this submitted?)
+  channel      SubmissionChannel @default(WEB)
+}
+
+enum SubmissionType {
+  PODCAST
+  MONOLOGUE
+  VIDEO
+  WRITTEN_IDEA
+  CODE_PROJECT
+  RESEARCH
+  ART
+  VOICE_NOTE
+}
+
+enum SubmissionStatus {
+  PENDING       // awaiting moderation
+  PUBLISHED
+  FEATURED
+  ARCHIVED
+  REJECTED
+}
+
+enum SubmissionChannel {
+  WEB
+  WHATSAPP
+  USSD
+  PHONE_CALL
+  API
+}
+
+// ─── AI ANALYSIS ─────────────────────────────────────────────────────────────
+
+model AIAnalysis {
+  id              String     @id @default(cuid())
+  submissionId    String     @unique
+  submission      Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  // Scores (0-100)
+  clarityScore    Float?     // how clear is the idea/communication?
+  impactScore     Float?     // potential real-world impact
+  originalityScore Float?    // uniqueness of idea
+  skillScore      Float?     // demonstrated skill level
+  overallScore    Float?
+
+  // Feedback
+  strengths       String[]
+  improvements    String[]
+  resources       Json?      // [{ title, url, type }]
+  nextSteps       String[]
+
+  // Matching hints
+  suggestedSectors String[]
+  suggestedSupport String[]  // types of support this person needs
+
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+}
+
+// ─── SKILLS ──────────────────────────────────────────────────────────────────
+
+model Skill {
+  id          String      @id @default(cuid())
+  name        String      @unique
+  category    SkillCategory
+  description String?
+  users       UserSkill[]
+}
+
+enum SkillCategory {
+  TECHNICAL
+  CREATIVE
+  COMMUNICATION
+  LEADERSHIP
+  DOMAIN_KNOWLEDGE
+}
+
+model UserSkill {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  skillId     String
+  skill       Skill     @relation(fields: [skillId], references: [id])
+  level       SkillLevel @default(BEGINNER)
+  verified    Boolean   @default(false)  // verified by AI or mentor
+  endorsements Int      @default(0)
+
+  @@unique([userId, skillId])
+}
+
+enum SkillLevel {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+  EXPERT
+}
+
+// ─── MATCHING SYSTEM ─────────────────────────────────────────────────────────
+
+model Match {
+  id            String      @id @default(cuid())
+  submissionId  String
+  submission    Submission  @relation(fields: [submissionId], references: [id])
+  senderId      String      // creator
+  sender        User        @relation("MatchSender", fields: [senderId], references: [id])
+  receiverId    String      // supporter/mentor
+  receiver      User        @relation("MatchReceiver", fields: [receiverId], references: [id])
+  status        MatchStatus @default(PENDING)
+  aiMatchScore  Float?      // how well does this match? 0-100
+  message       String?     // intro message
+  supportType   SupportType
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+}
+
+enum MatchStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  COMPLETED
+}
+
+enum SupportType {
+  MENTORSHIP
+  FUNDING
+  COLLABORATION
+  EQUIPMENT
+  TRAINING
+  NETWORK
+}
+
+// ─── REPUTATION (STELLAR LAYER) ──────────────────────────────────────────────
+
+model ReputationRecord {
+  id              String   @id @default(cuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id])
+  action          String   // e.g. "submission_published", "match_completed"
+  points          Int
+  stellarTxHash   String?  // on-chain proof
+  metadata        Json?
+  createdAt       DateTime @default(now())
+}
+
+model UserBadge {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id])
+  badge       BadgeType
+  awardedAt   DateTime @default(now())
+  stellarTxHash String?
+}
+
+enum BadgeType {
+  FIRST_SUBMISSION
+  FEATURED_CREATOR
+  COMMUNITY_BUILDER
+  SKILL_VERIFIED
+  FUNDED_IDEA
+  MENTOR_STAR
+  DEVELOPER_CONTRIBUTOR
+  VOICE_OF_CHANGE
+}
+
+// ─── NOTIFICATIONS ────────────────────────────────────────────────────────────
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  type      String
+  title     String
+  body      String
+  isRead    Boolean  @default(false)
+  data      Json?
+  createdAt DateTime @default(now())
+}
